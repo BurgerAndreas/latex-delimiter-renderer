@@ -8,6 +8,7 @@ An Obsidian plugin that renders standard LaTeX `\(…\)` and `\[…\]` math deli
 - Renders `\[x + 1\]` as display math, including multiline equations.
 - Works in Live Preview and Reading View.
 - Renders math inside Live Preview tables, including cached tables.
+- Renders display math inside blockquotes and list items, keeping the blockquote border.
 - Shows the rendered equation below the source while a `\[…\]` block is being edited, matching Obsidian's `$$…$$` behavior.
 - Preserves native heading folding in both views.
 - Reveals the complete original source, with the same LaTeX syntax highlighting as Obsidian's `$…$` source, when a rendered formula is clicked or the cursor enters it.
@@ -73,7 +74,7 @@ Reload Obsidian, then enable **LaTeX Delimiter Renderer** under Community plugin
 ## Limitations
 
 - Multiline `\(…\)` expressions remain unrendered because inline editor decorations cannot safely span lines.
-- In Live Preview, multiline `\[…\]` expressions must occupy complete lines.
+- In Live Preview, multiline `\[…\]` expressions must form a block: the delimiters must be on their own lines, optionally indented or inside a blockquote. Display math inside a callout is rendered in Reading View but not in Live Preview.
 - Reading View replaces only matched delimiter text in the rendered DOM. The source file is never modified.
 
 ## Privacy and security

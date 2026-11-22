@@ -21,6 +21,7 @@ import {
   findTableCellSource,
   highlightMathSource,
   isInsideInlineCodeText,
+  normalizeDisplayMathSource,
   unescapeMarkdownEscapes,
   type MathDelimiterMatch
 } from "./parser";
@@ -199,6 +200,11 @@ function containsRenderedMath(element: HTMLElement): boolean {
   return element.querySelector(".latex-delimiter-renderer") !== null;
 }
 
+function isInsideCodeElement(node: Text): boolean {
+  const parent = node.parentElement;
+  return parent !== null && parent.closest("code, pre") !== null;
+}
+
 function renderMathInElement(
   element: HTMLElement,
   source: string,
@@ -222,22 +228,35 @@ function renderMathInElement(
   for (const match of matches) {
     const opening = match.display ? "[" : "(";
     const closing = match.display ? "]" : ")";
-    // Obsidian's Markdown layer removes backslash escapes (for example the
-    // `\|` that keeps a pipe from splitting a table cell). Match the rendered
-    // text with the escapes applied, but hand the raw TeX to MathJax.
-    const visibleSource = `${opening}${unescapeMarkdownEscapes(match.source)}${closing}`;
-    let from = rendered.text.indexOf(visibleSource);
-    while (
-      from !== -1 &&
-      replacements.some(
-        (replacement) =>
-          from < replacement.to && from + visibleSource.length > replacement.from
-      )
-    ) {
-      from = rendered.text.indexOf(visibleSource, from + 1);
+    const candidates = [match.source];
+    if (match.display) {
+      const normalized = normalizeDisplayMathSource(match.source);
+      if (normalized !== match.source) candidates.push(normalized);
     }
-    if (from !== -1) {
-      replacements.push({ from, to: from + visibleSource.length, match });
+
+    let found: { from: number; length: number } | null = null;
+    for (const candidate of candidates) {
+      const visibleSource = `${opening}${unescapeMarkdownEscapes(candidate)}${closing}`;
+      let from = rendered.text.indexOf(visibleSource);
+      while (from !== -1) {
+        const first = rendered.characters[from];
+        const overlaps = replacements.some(
+          (replacement) =>
+            from < replacement.to && from + visibleSource.length > replacement.from
+        );
+        // Native `$…$` math is not rendered inside code, and neither should the
+        // bracket form be. Skip code spans and fenced blocks.
+        if (!overlaps && !(first && isInsideCodeElement(first.node))) {
+          found = { from, length: visibleSource.length };
+          break;
+        }
+        from = rendered.text.indexOf(visibleSource, from + 1);
+      }
+      if (found) break;
+    }
+
+    if (found) {
+      replacements.push({ from: found.from, to: found.from + found.length, match });
     }
   }
 
@@ -256,7 +275,9 @@ function renderMathInElement(
     range.deleteContents();
     range.insertNode(
       renderFormula(
-        replacement.match.source,
+        replacement.match.display
+          ? normalizeDisplayMathSource(replacement.match.source)
+          : replacement.match.source,
         replacement.match.display,
         inlineOnly ? false : replacement.match.display
       )
@@ -335,7 +356,8 @@ class MathWidget extends WidgetType {
     private readonly source: string,
     private readonly display: boolean,
     private readonly block: boolean,
-    private readonly revealPosition: number
+    private readonly revealPosition: number,
+    private readonly quoteDepth = 0
   ) {
     super();
   }
@@ -345,12 +367,17 @@ class MathWidget extends WidgetType {
       this.source === other.source &&
       this.display === other.display &&
       this.block === other.block &&
-      this.revealPosition === other.revealPosition
+      this.revealPosition === other.revealPosition &&
+      this.quoteDepth === other.quoteDepth
     );
   }
 
   toDOM(view: EditorView): HTMLElement {
     const element = renderFormula(this.source, this.display, this.block);
+    if (this.quoteDepth > 0) {
+      element.classList.add("latex-delimiter-renderer-quote");
+      element.style.setProperty("--ldr-quote-depth", String(this.quoteDepth));
+    }
     element.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -420,20 +447,27 @@ class DelimiterBackslashWidget extends WidgetType {
 class MathPreviewWidget extends WidgetType {
   constructor(
     private readonly source: string,
-    private readonly revealPosition: number
+    private readonly revealPosition: number,
+    private readonly quoteDepth = 0
   ) {
     super();
   }
 
   eq(other: MathPreviewWidget): boolean {
     return (
-      this.source === other.source && this.revealPosition === other.revealPosition
+      this.source === other.source &&
+      this.revealPosition === other.revealPosition &&
+      this.quoteDepth === other.quoteDepth
     );
   }
 
   toDOM(view: EditorView): HTMLElement {
     const element = renderFormula(this.source, true, true);
     element.classList.add("latex-delimiter-renderer-preview");
+    if (this.quoteDepth > 0) {
+      element.classList.add("latex-delimiter-renderer-quote");
+      element.style.setProperty("--ldr-quote-depth", String(this.quoteDepth));
+    }
     element.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -545,6 +579,20 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
     const crossesLines = startLine.number !== endLine.number;
     const isWholeLineBlock =
       match.display && match.from === startLine.from && match.to === endLine.to;
+    const firstPrefix = state.doc.sliceString(startLine.from, match.from);
+    const lastSuffix = state.doc.sliceString(match.to, endLine.to);
+    const isPrefixedBlock =
+      match.display &&
+      crossesLines &&
+      /^(?:[ \t]+|[ \t]*(?:>[ \t]?)+[ \t]*)$/.test(firstPrefix) &&
+      /^[ \t]*$/.test(lastSuffix);
+    const isBlock = isWholeLineBlock || isPrefixedBlock;
+    const quoteDepth = isPrefixedBlock
+      ? (firstPrefix.match(/>/g) ?? []).length
+      : 0;
+    const renderSource = match.display
+      ? normalizeDisplayMathSource(match.source)
+      : match.source;
 
     if (rangeTouchesSelection(state, match)) {
       ranges.push(
@@ -591,7 +639,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
           );
         }
       }
-      if (isWholeLineBlock) {
+      if (isBlock) {
         // Like native `$$…$$`, keep a rendered preview below the source while
         // the display block is being edited.
         const previewPosition =
@@ -600,7 +648,7 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
             : endLine.to;
         ranges.push(
           Decoration.widget({
-            widget: new MathPreviewWidget(match.source, match.from + 2),
+            widget: new MathPreviewWidget(renderSource, match.from + 2, quoteDepth),
             block: true,
             side: -1
           }).range(previewPosition)
@@ -617,17 +665,32 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
       continue;
     }
 
-    if (crossesLines && !isWholeLineBlock) continue;
+    if (crossesLines && !isBlock) continue;
+
+    if (isBlock) {
+      ranges.push(
+        Decoration.replace({
+          widget: new MathWidget(
+            renderSource,
+            true,
+            true,
+            match.from + 2,
+            quoteDepth
+          ),
+          block: true
+        }).range(startLine.from, endLine.to)
+      );
+      continue;
+    }
 
     ranges.push(
       Decoration.replace({
         widget: new MathWidget(
-          match.source,
+          renderSource,
           match.display,
-          isWholeLineBlock,
+          false,
           match.from + 2
-        ),
-        block: isWholeLineBlock
+        )
       }).range(match.from, match.to)
     );
   }

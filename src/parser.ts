@@ -98,6 +98,20 @@ export function unescapeMarkdownEscapes(text: string): string {
 }
 
 /**
+ * Removes block container prefixes (indentation and blockquote markers) from
+ * a display math source. Reading View and Live Preview both remove those
+ * prefixes before rendering, so they must not reach MathJax or the text
+ * matching used to find the formula in the DOM.
+ */
+export function normalizeDisplayMathSource(source: string): string {
+  if (source.indexOf("\n") === -1) return source;
+  return source
+    .split("\n")
+    .map((line) => line.replace(/^[ \t]*(?:>[ \t]?)+/, "").replace(/^[ \t]+/, ""))
+    .join("\n");
+}
+
+/**
  * Maps a cell of a rendered table back to its Markdown source cell. The first
  * source line holds the header, the second line is the delimiter row, and the
  * remaining lines map one-to-one to the rendered body rows.

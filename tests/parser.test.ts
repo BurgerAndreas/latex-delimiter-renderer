@@ -6,6 +6,7 @@ import {
   findTableCellSource,
   highlightMathSource,
   isInsideInlineCodeText,
+  normalizeDisplayMathSource,
   parseTableRow,
   unescapeMarkdownEscapes
 } from "../src/parser";
@@ -68,6 +69,14 @@ test("unescapes markdown escapes for rendered text matching", () => {
   assert.equal(unescapeMarkdownEscapes("\\\\"), "\\");
   assert.equal(unescapeMarkdownEscapes("\\alpha + \\beta"), "\\alpha + \\beta");
   assert.equal(unescapeMarkdownEscapes("plain"), "plain");
+});
+
+test("normalizes display math source inside lists and quotes", () => {
+  assert.equal(normalizeDisplayMathSource("\n  e = f\n  "), "\ne = f\n");
+  assert.equal(normalizeDisplayMathSource("\n> i = j\n> "), "\ni = j\n");
+  assert.equal(normalizeDisplayMathSource("\n> x\n> > y\n"), "\nx\ny\n");
+  assert.equal(normalizeDisplayMathSource("\nE = mc^2\n"), "\nE = mc^2\n");
+  assert.equal(normalizeDisplayMathSource("a = b"), "a = b");
 });
 
 test("maps rendered table cells back to their markdown source", () => {
