@@ -30,6 +30,24 @@ E = mc^2
 
 Rendering is automatic. There are no commands or per-note settings.
 
+### Math in tables
+
+Markdown treats `|` as a column separator even inside a formula, so the table
+columns break before any math is rendered. Escape the pipe as `\|` to keep the
+table intact:
+
+```markdown
+| Norm | Absolute value |
+| --- | --- |
+| \(a\|b\) | \(a\vert b\) |
+```
+
+`\|` is also the LaTeX norm command, so `\(a\|b\)` renders as `a‖b`, matching
+Obsidian's native `$a\|b$`. Use `\vert` / `\lvert` / `\rvert` for absolute-value
+bars and `\Vert` / `\lVert` / `\rVert` for norms when you prefer not to deal
+with escaping. Display math blocks cannot span table cells; use inline math
+inside tables.
+
 ## Installation
 
 ### Community Plugins

@@ -56,7 +56,8 @@ export function findMathDelimiters(text: string, offset = 0): MathDelimiterMatch
 
 /**
  * Splits one Markdown table row into trimmed cell sources. Returns null when
- * the line is not a table row. Escaped pipes (`\|`) stay inside their cell.
+ * the line is not a table row. Escaped pipes (`\|`) stay inside their cell and
+ * are kept in the cell source, because math cells need the raw LaTeX source.
  */
 export function parseTableRow(line: string): string[] | null {
   const trimmed = line.trim();
@@ -69,7 +70,7 @@ export function parseTableRow(line: string): string[] | null {
   for (let index = 1; index < trimmed.length; index++) {
     const character = trimmed[index];
     if (character === "\\" && trimmed[index + 1] === "|") {
-      current += "|";
+      current += "\\|";
       index++;
       continue;
     }
@@ -85,6 +86,15 @@ export function parseTableRow(line: string): string[] | null {
 
   if (!closed) cells.push(current.trim());
   return cells;
+}
+
+/**
+ * Applies CommonMark backslash escapes, i.e. what Obsidian's Markdown layer
+ * does to text before math is typeset. Used to find the rendered form of a
+ * formula in the DOM while its raw TeX source is passed to MathJax.
+ */
+export function unescapeMarkdownEscapes(text: string): string {
+  return text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 }
 
 /**

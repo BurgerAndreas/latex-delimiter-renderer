@@ -21,6 +21,7 @@ import {
   findTableCellSource,
   highlightMathSource,
   isInsideInlineCodeText,
+  unescapeMarkdownEscapes,
   type MathDelimiterMatch
 } from "./parser";
 
@@ -221,7 +222,10 @@ function renderMathInElement(
   for (const match of matches) {
     const opening = match.display ? "[" : "(";
     const closing = match.display ? "]" : ")";
-    const visibleSource = `${opening}${match.source}${closing}`;
+    // Obsidian's Markdown layer removes backslash escapes (for example the
+    // `\|` that keeps a pipe from splitting a table cell). Match the rendered
+    // text with the escapes applied, but hand the raw TeX to MathJax.
+    const visibleSource = `${opening}${unescapeMarkdownEscapes(match.source)}${closing}`;
     let from = rendered.text.indexOf(visibleSource);
     while (
       from !== -1 &&

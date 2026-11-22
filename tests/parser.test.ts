@@ -6,7 +6,8 @@ import {
   findTableCellSource,
   highlightMathSource,
   isInsideInlineCodeText,
-  parseTableRow
+  parseTableRow,
+  unescapeMarkdownEscapes
 } from "../src/parser";
 
 test("finds inline and display delimiters", () => {
@@ -54,9 +55,19 @@ test("parses markdown table rows into cell sources", () => {
     "字体类型",
     "LaTeX 命令"
   ]);
-  assert.deepEqual(parseTableRow("| `a\\|b` | (x) |"), ["`a|b`", "(x)"]);
+  assert.deepEqual(parseTableRow("| `a\\|b` | (x) |"), ["`a\\|b`", "(x)"]);
+  assert.deepEqual(parseTableRow("| \\(a\\|b\\) | c |"), ["\\(a\\|b\\)", "c"]);
   assert.deepEqual(parseTableRow("| a | b"), ["a", "b"]);
   assert.equal(parseTableRow("plain text"), null);
+});
+
+test("unescapes markdown escapes for rendered text matching", () => {
+  assert.equal(unescapeMarkdownEscapes("a\\|b"), "a|b");
+  assert.equal(unescapeMarkdownEscapes("\\{x\\}"), "{x}");
+  assert.equal(unescapeMarkdownEscapes("a\\*b\\_c"), "a*b_c");
+  assert.equal(unescapeMarkdownEscapes("\\\\"), "\\");
+  assert.equal(unescapeMarkdownEscapes("\\alpha + \\beta"), "\\alpha + \\beta");
+  assert.equal(unescapeMarkdownEscapes("plain"), "plain");
 });
 
 test("maps rendered table cells back to their markdown source", () => {
