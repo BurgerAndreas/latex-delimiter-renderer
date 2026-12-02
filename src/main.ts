@@ -18,6 +18,8 @@ import {
   findMathDelimiters,
   type MathDelimiterMatch
 } from "./parser";
+import { isListDisplay } from "./list-math";
+import { findRenderedRange } from "./reading-match";
 
 const READING_RENDER_MARKER = "data-latex-delimiter-renderer-section";
 
@@ -34,10 +36,15 @@ type RenderedCharacter = { node: Text; offset: number };
 
 function renderedCharacters(element: HTMLElement): {
   text: string;
-  characters: RenderedCharacter[];
+  characters: Array<RenderedCharacter | undefined>;
 } {
   let text = "";
-  const characters: RenderedCharacter[] = [];
+  const characters: Array<RenderedCharacter | undefined> = [];
+
+  function boundary(): void {
+    text += "\u0000";
+    characters.push(undefined);
+  }
 
   function visit(node: Node): void {
     if (node.instanceOf(Text)) {
@@ -47,7 +54,15 @@ function renderedCharacters(element: HTMLElement): {
       }
       return;
     }
+    if (!node.instanceOf(HTMLElement)) return;
+    if (node.matches("code, pre, .math, .MathJax, .latex-delimiter-renderer")) {
+      boundary();
+      return;
+    }
+    const block = node.matches("li, p, ul, ol");
+    if (block) boundary();
     for (const child of Array.from(node.childNodes)) visit(child);
+    if (block) boundary();
   }
 
   visit(element);
@@ -62,7 +77,8 @@ async function renderReadingView(
 
   const section = context.getSectionInfo(element);
   if (!section) return;
-  const matches = findMathDelimiters(section.text);
+  const source = section.text.split("\n").slice(section.lineStart, section.lineEnd + 1).join("\n");
+  const matches = findMathDelimiters(source);
   if (matches.length === 0) return;
 
   const rendered = renderedCharacters(element);
@@ -72,35 +88,35 @@ async function renderReadingView(
     match: MathDelimiterMatch;
   }> = [];
 
+  let after = 0;
   for (const match of matches) {
-    const opening = match.display ? "[" : "(";
-    const closing = match.display ? "]" : ")";
-    const visibleSource = `${opening}${match.source}${closing}`;
-    let from = rendered.text.indexOf(visibleSource);
-    while (
-      from !== -1 &&
-      replacements.some(
-        (replacement) =>
-          from < replacement.to && from + visibleSource.length > replacement.from
-      )
-    ) {
-      from = rendered.text.indexOf(visibleSource, from + 1);
-    }
-    if (from !== -1) {
-      replacements.push({ from, to: from + visibleSource.length, match });
-    }
+    const range = findRenderedRange(rendered.text, match, after);
+    if (!range) continue;
+    replacements.push({ ...range, match });
+    after = range.to;
   }
 
   if (replacements.length === 0) return;
 
   element.setAttribute(READING_RENDER_MARKER, "");
+  // Markdown can pair underscores in different formulas, italicizing the
+  // prose between them. Unwrap only emphasis with an endpoint inside math.
+  const spills = new Set<HTMLElement>();
   replacements.sort((left, right) => right.from - left.from);
   for (const replacement of replacements) {
     const first = rendered.characters[replacement.from];
     const last = rendered.characters[replacement.to - 1];
     if (!first || !last) continue;
 
-    const range = document.createRange();
+    for (const [inside, outside] of [[first.node, last.node], [last.node, first.node]]) {
+      let em = inside.parentElement?.closest<HTMLElement>("em, strong");
+      while (em && element.contains(em) && !em.contains(outside)) {
+        spills.add(em);
+        em = em.parentElement?.closest<HTMLElement>("em, strong");
+      }
+    }
+
+    const range = element.ownerDocument.createRange();
     range.setStart(first.node, first.offset);
     range.setEnd(last.node, last.offset + 1);
     range.deleteContents();
@@ -112,6 +128,7 @@ async function renderReadingView(
       )
     );
   }
+  for (const em of spills) em.replaceWith(...Array.from(em.childNodes));
   await finishRenderMath();
 }
 
@@ -329,7 +346,12 @@ function buildLivePreviewDecorations(state: EditorState): DecorationSet {
     const isWholeLineBlock =
       match.display && match.from === startLine.from && match.to === endLine.to;
 
-    if (crossesLines && !isWholeLineBlock) continue;
+    // A direct StateField replacement can span line breaks. Keep list
+    // prefixes on their editor line by using a non-block host in this case.
+    if (crossesLines && !isWholeLineBlock && (
+      !isListDisplay(state.doc, match) ||
+      syntaxTree(state).resolveInner(match.from, 1).name.includes("codeblock")
+    )) continue;
 
     ranges.push(
       Decoration.replace({
