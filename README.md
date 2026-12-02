@@ -53,7 +53,14 @@ Reload Obsidian, then enable **LaTeX Delimiter Renderer** under Community plugin
 ## Limitations
 
 - Multiline `\(…\)` expressions remain unrendered because inline editor decorations cannot safely span lines.
-- In Live Preview, multiline `\[…\]` expressions must occupy complete lines.
+- In Live Preview, multiline `\[…\]` expressions must occupy complete lines or the content lines of a list item. For example:
+
+  ```text
+  1. Definition:
+     \[
+     D_{\mathrm{KL}}(Q\|P)
+     \]
+  ```
 - Reading View replaces only matched delimiter text in the rendered DOM. The source file is never modified.
 
 ## Privacy and security
